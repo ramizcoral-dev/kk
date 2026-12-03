@@ -330,7 +330,7 @@ label.btn{font:600 14px var(--font);border-radius:12px;padding:8px 12px;border:1
 </script>
 <script>
 (function(){
-  var APPV="23.10.2026-2";   // uygulama sürümü (her yayında güncellenir)
+  var APPV="03.12.2026-1";   // uygulama sürümü (her yayında güncellenir)
   var KEY="kk-okuyucu-v3", V2KEY="kk-okuyucu-v2", V1KEY="kk-okuyucu-liste";
   var KEEP_SENT_MS=7*24*3600*1000;      // gönderilen sevkler 1 hafta saklanır
   var D={sevkler:[], cur:null, names:{bayi:[],urun:[]}, unit:"çvl"};
@@ -677,7 +677,7 @@ label.btn{font:600 14px var(--font);border-radius:12px;padding:8px 12px;border:1
     var li=document.createElement("li"); if(hitCode && c.code===hitCode) li.className="hit";
     var n=document.createElement("span"); n.className="n"; n.textContent=(ci+1)+".";
     var v=document.createElement("span"); v.className="v"; v.textContent=c.code;
-    var sm=document.createElement("small"); sm.textContent=hhmm(c.time)+(c.dup?" · mükerrer":"")+(c.skt?" · SKT "+sktFmt(c.skt):"")+(c.lot?" · Lot "+c.lot:"")+(c.odd?" · farklı seri":"")+(c.over?" · hedef fazlası":"")+(c.nogts?" · GTS'de yok":"")+(c.dep?" · "+c.dep+" stoğu":"");
+    var sm=document.createElement("small"); sm.textContent=hhmm(c.time)+(c.dup?" · mükerrer":"")+(c.skt?" · SKT "+sktFmt(c.skt):"")+(c.skt?"":(function(){try{var r=GT.kk[String(c.code||"").toUpperCase()];return r&&r[3]?" · SKT "+r[3]:"";}catch(e){return "";}})())+(c.odd?" · farklı seri":"")+(c.over?" · hedef fazlası":"")+(c.nogts?" · GTS'de yok":"")+(c.dep?" · "+c.dep+" stoğu":"");
     if(c.odd||c.over||c.nogts||c.dep) sm.className="w"; v.appendChild(sm);
     var x=document.createElement("button"); x.type="button"; x.className="x"; x.setAttribute("aria-label","Sil"); x.textContent="×";
     x.onclick=function(){ ask((ci+1)+". kod silinsin mi?\n"+c.code,function(){ s.groups[gi].codes.splice(ci,1); save(); render(); },"Sil"); };
