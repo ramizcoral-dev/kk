@@ -330,7 +330,7 @@ label.btn{font:600 14px var(--font);border-radius:12px;padding:8px 12px;border:1
 </script>
 <script>
 (function(){
-  var APPV="03.12.2026-1";   // uygulama sürümü (her yayında güncellenir)
+  var APPV="03.12.2026-2";   // uygulama sürümü (her yayında güncellenir)
   var KEY="kk-okuyucu-v3", V2KEY="kk-okuyucu-v2", V1KEY="kk-okuyucu-liste";
   var KEEP_SENT_MS=7*24*3600*1000;      // gönderilen sevkler 1 hafta saklanır
   var D={sevkler:[], cur:null, names:{bayi:[],urun:[]}, unit:"çvl"};
@@ -1081,7 +1081,7 @@ function parseRows(rows){
     $("impStep1").hidden=true; $("impStep2").hidden=false; updImp();
   }
   function updImp(){ var n=impData.filter(function(b){return b.on}).length; $("impDo").textContent=n? "Aktar ("+n+" sevk)" : "Bayi seçin"; $("impDo").disabled=!n; }
-  $("impDrive").onclick=function(){ drvPull(/sevk/i,"impFile","Sevk listesi"); };
+  $("impDrive").onclick=function(){ (function(){ var ova=(D.depo||"FET")==="OVA"; drvPull(ova?/sevk.*ova/i:/^(?!.*ova).*sevk/i,"impFile","Sevk listesi ("+(ova?"OVA":"FET")+")"); })(); };
   function impOpen(){ $("impDrive").hidden=!drvOn(); $("impText").value=""; $("impStep1").hidden=false; $("impStep2").hidden=true; $("impSheet").hidden=false; }
   $("impBtn").onclick=impOpen;
   $("impNo").onclick=function(){ $("impSheet").hidden=true; };
