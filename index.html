@@ -164,7 +164,9 @@ button:disabled{opacity:.45}
 .sug .tag{display:inline-block;font-size:11px;color:var(--warn);margin-left:6px;font-weight:400}
 .sug button b{font-weight:700}
 .sug button small{display:block;color:var(--muted);font-size:11.5px}
-#nameHint.ok{color:var(--ok)}
+.note.ok{color:var(--ok)}
+.note.warn,.imp-b .meta .w{color:var(--warn);font-weight:600}
+.imp-b select.sube{width:100%}
 /* ikon düğmeleri */
 .ib{width:40px;height:38px;padding:0;display:inline-flex;align-items:center;justify-content:center;flex:none;border-radius:10px}
 .ib svg,.primary svg,.mv svg{width:18px;height:18px}
@@ -330,7 +332,7 @@ label.btn{font:600 14px var(--font);border-radius:12px;padding:8px 12px;border:1
 </script>
 <script>
 (function(){
-  var APPV="03.12.2026-2";   // uygulama sürümü (her yayında güncellenir)
+  var APPV="23.12.2026-1";   // uygulama sürümü (her yayında güncellenir)
   var KEY="kk-okuyucu-v3", V2KEY="kk-okuyucu-v2", V1KEY="kk-okuyucu-liste";
   var KEEP_SENT_MS=7*24*3600*1000;      // gönderilen sevkler 1 hafta saklanır
   var D={sevkler:[], cur:null, names:{bayi:[],urun:[]}, unit:"çvl"};
@@ -381,12 +383,16 @@ label.btn{font:600 14px var(--font);border-radius:12px;padding:8px 12px;border:1
   function gKeyGts(g){ if(g.gtsKey!=null) return g.gtsKey; var a=GT.alias[nkey(g.name)]; return a==null?null:a; }
   // ---------- Bayi listesi (Mikro cari listesi) — sadece bu telefonda saklanır, GitHub'a konmaz ----------
   var BAYI_KEY="kk-bayiler";
-  var B={names:[], set:{}, code:{}, v:"", count:0};
+  var BAYI_PV=2;   // dosyayı okuma biçimi: 2 = Şube sütunu da okunur (eski biçimle kayıtlı liste Drive'dan yeniden alınır)
+  var B={names:[], set:{}, code:{}, par:{}, v:"", count:0};
   function setBayi(d){
-    var nm=[], st={}, cd={};
-    (d.items||[]).forEach(function(it){ var k=nkey(it.n); if(!k || st[k]) return; st[k]=1; nm.push(it.n); if(it.k) cd[k]=it.k; });
-    B={names:nm, set:st, code:cd, v:d.v||"", src:d.src||"", at:d.at||0, count:nm.length};
+    // şubeli bayi yalnız şubeleriyle listelenir ("ÜNVAN - ŞUBE"); par: yalın ünvan → şubeli adlar
+    var nm=[], st={}, cd={}, par={}, cnt0={}, n0=0;
+    (d.items||[]).forEach(function(it){ var pk=nkey(it.n), full=it.s ? it.n+" - "+it.s : it.n, k=nkey(full); if(!pk || st[k]) return; st[k]=1; nm.push(full); if(it.k) cd[k]=it.k;
+      if(!cnt0[pk]){ cnt0[pk]=1; n0++; } if(it.s) (par[pk]=par[pk]||[]).push(full); });
+    B={names:nm, set:st, code:cd, par:par, v:d.v||"", src:d.src||"", at:d.at||0, pv:d.pv||1, count:n0};
   }
+  function subeler(n){ return B.par[nkey(n||"")]||null; }   // şubesi seçilmemiş şubeli bayi ise şubeli adları, değilse null
   function loadBayi(){ try{ var d=JSON.parse(localStorage.getItem(BAYI_KEY)||"null"); if(d) setBayi(d); }catch(e){} }
   function setDict(d){
     var bg={}, bn={}, nm=[];
@@ -468,7 +474,7 @@ label.btn{font:600 14px var(--font);border-radius:12px;padding:8px 12px;border:1
   function arcCount(){ return Object.keys(A.e).length; }
   function save(){ var s=cur(); if(s) s.updated=Date.now(); try{ localStorage.setItem(KEY, JSON.stringify(D)); }catch(e){ toast("Kaydedilemedi: telefon hafızası dolu olabilir"); } }
   function remember(kind,val){
-    val=(val||"").trim(); if(!val) return;
+    val=(val||"").trim(); if(!val || (kind==="bayi" && subeler(val))) return;
     if(kind==="urun" && G.canon) val=canonName(val);
     var a=D.names[kind].filter(function(x){return x.toLocaleUpperCase("tr")!==val.toLocaleUpperCase("tr")});
     a.unshift(val); D.names[kind]=a.slice(0,60);
@@ -542,7 +548,7 @@ label.btn{font:600 14px var(--font);border-radius:12px;padding:8px 12px;border:1
        G.at ? "Güncellendi: "+dmyFull(G.at)+(G.src?" · "+G.src:"") : "Uygulamayla gelen liste ("+(G.v||"-").split("-").reverse().join(".")+")",
        "Kaynak: Mikro stok kartları Excel'i"], !!G.loaded, "Güncelle", "dictIn"));
     L.appendChild(setRow("Bayi listesi",
-      [B.count ? B.count+" bayi" : "Yüklenmedi",
+      [B.count ? B.count+" bayi"+(Object.keys(B.par).length?" · "+Object.keys(B.par).length+" tanesi şubeli":"") : "Yüklenmedi",
        B.at ? "Güncellendi: "+dmyFull(B.at)+(B.src?" · "+B.src:"") : (B.v?"Güncellendi: "+B.v:""),
        "Kaynak: Mikro cari listesi · sadece bu telefonda"], !!B.count, "Güncelle", "bayiIn"));
     L.appendChild(setRow("Koli listesi",
@@ -714,7 +720,8 @@ label.btn{font:600 14px var(--font);border-radius:12px;padding:8px 12px;border:1
 
   // ---------- Kod ekleme ----------
   function add(raw,manual,force){
-    var s=cur(); var code=clean(raw); if(!code || !s) return;
+    var s=cur(); var code=clean(raw); if(manual && !/^01\d{14}/.test(code)) raw=code=code.replace(/\s+/g,"").toUpperCase();   // elle küçük harfle yazılan KK da mükerrer/stok kontrolüne girsin
+    if(!code || !s) return;
     var now=Date.now();
     if(!manual && code===last.code && now-last.at<3000){ last.at=now; return; } // çerçevede duran kodu tekrar sayma
     last={code:code,at:now};
@@ -854,7 +861,7 @@ label.btn{font:600 14px var(--font);border-radius:12px;padding:8px 12px;border:1
   function exportBackup(){
     var dd={}; for(var k in D) if(k!=="driveKey") dd[k]=D[k]; dd.arsiv=A;
     var data=JSON.stringify({app:"kk-okuyucu",version:3,at:Date.now(),data:dd});
-    var name="KK-Okuyucu-yedek-"+stamp()+".json";
+    var name="KK-Okuyucu-yedek-"+stamp()+"-"+(D.depo||"FET")+".json";
     var file; try{ file=new File([data],name,{type:"application/json"}); }catch(e){}
     var done=function(){ D.lastBackup=Date.now(); save(); render(); toast("Yedek hazırlandı"); };
     if(drvOn()){
@@ -904,7 +911,10 @@ label.btn{font:600 14px var(--font);border-radius:12px;padding:8px 12px;border:1
   function drvPull(pat, inputId, label){
     toast(label+": Drive'a bakılıyor…");
     drvList().then(function(j){
-      var f=(j.files||[]).filter(function(x){ return pat.test(x.name); })[0];   // liste en yeniden eskiye sıralı
+      var fs=(j.files||[]).filter(function(x){ return pat.test(x.name); }), f=fs[0];
+      // yedekte önce bu deponun yedeği; yoksa depo adı yazmayan eski yedek (öbür deponunki kendiliğinden alınmaz)
+      if(inputId==="restoreIn") f=fs.filter(function(x){ return x.name.slice(-9)==="-"+(D.depo||"FET")+".json"; })[0] || fs.filter(function(x){ return !/-(FET|OVA)\.json$/i.test(x.name); })[0];
+      // liste en yeniden eskiye sıralı
       if(!f) throw new Error("KK_OKUYUCU klasöründe uygun dosya yok");
       toast(f.name+" ("+dmyFull(f.modified)+") alınıyor…");
       return drvCall(null,"key="+encodeURIComponent(D.driveKey)+"&op=get&id="+encodeURIComponent(f.id));
@@ -918,14 +928,14 @@ label.btn{font:600 14px var(--font);border-radius:12px;padding:8px 12px;border:1
     if(!D.backupPending || !drvOn() || bkBusy || navigator.onLine===false) return;
     bkBusy=true;
     var dd={}; for(var k in D) if(k!=="driveKey") dd[k]=D[k]; dd.arsiv=A;
-    var name="KK-Okuyucu-yedek-"+stamp()+".json";
-    drvCall({method:"POST", body:JSON.stringify({key:D.driveKey, op:"save", name:name, keep:10, content:JSON.stringify({app:"kk-okuyucu",version:3,at:Date.now(),auto:true,data:dd})})})
+    var name="KK-Okuyucu-yedek-"+stamp()+"-"+(D.depo||"FET")+".json";
+    drvCall({method:"POST", body:JSON.stringify({key:D.driveKey, op:"save", name:name, keep:30, content:JSON.stringify({app:"kk-okuyucu",version:3,at:Date.now(),auto:true,data:dd})})})
       .then(function(){ D.backupPending=false; D.lastBackup=Date.now(); D.lastAutoBackup=Date.now(); save(); if(tab==="set") render(); })
       .catch(function(){}).then(function(){ bkBusy=false; });
   }
   // açılışta / internet gelince: KK_OKUYUCU'da telefondakinden yeni liste varsa kendiliğinden alır
   var AUTO=[["dictIn",/^KK_Koli_Listesi/i,function(){return K.at},"Koli listesi"],["dictIn",/^KK_GTS_Listesi/i,function(){return GT.at},"GTS listesi"],
-            ["dictIn",/stok\s*kart/i,function(){return G.at},"Ürün listesi"],["bayiIn",/cari/i,function(){return B.at},"Bayi listesi"]];
+            ["dictIn",/stok\s*kart/i,function(){return G.at},"Ürün listesi"],["bayiIn",/cari/i,function(){return B.pv>=BAYI_PV?B.at:0},"Bayi listesi"]];
   var autoBusy=false;
   function drvAuto(force){
     if(!drvOn() || autoBusy || navigator.onLine===false) return;
@@ -963,7 +973,7 @@ label.btn{font:600 14px var(--font);border-radius:12px;padding:8px 12px;border:1
         if(!b || !b.sevkler) throw 0;
         var have={}; D.sevkler.forEach(function(x){ have[x.id]=1; });
         var add=b.sevkler.filter(function(x){ return !have[x.id]; });
-        ask("Yedek: "+dmy(o.at)+"\n"+b.sevkler.length+" sevk içeriyor, "+add.length+" tanesi bu telefonda yok.\nEksik sevkler eklensin mi? Mevcut sevkler değişmez.", function(){
+        ask("Yedek: "+dmyFull(o.at)+" · "+(b.depo||"FET")+" telefonu\n"+b.sevkler.length+" sevk içeriyor, "+add.length+" tanesi bu telefonda yok.\nEksik sevkler eklensin mi? Mevcut sevkler değişmez.", function(){
           D.sevkler=D.sevkler.concat(add); D.lastRestore=Date.now();
           if(b.arsiv && b.arsiv.e){ for(var c in b.arsiv.e){ if(!A.e[c]){ var e0=b.arsiv.e[c], nm=b.arsiv.b[e0[0]]||"", bi=A.b.indexOf(nm); if(bi<0){ bi=A.b.length; A.b.push(nm); } A.e[c]=[bi,e0[1],e0[2]]; } } saveArc(); }
           ["bayi","urun"].forEach(function(k){ (b.names&&b.names[k]||[]).slice().reverse().forEach(function(v){ if(D.names[k].indexOf(v)<0) D.names[k].push(v); }); });
@@ -977,7 +987,8 @@ label.btn{font:600 14px var(--font);border-radius:12px;padding:8px 12px;border:1
 
 // ---- Sevk listesi ayrıştırıcı: WhatsApp/txt yükleme listesi, BAYİ-ÜRÜN-ADET-KOLİ tablosu, Mikro sevkiyat listesi
 function trUp(s){ return String(s==null?"":s).toLocaleUpperCase("tr").replace(/\s+/g," ").trim(); }
-function num(v){ var n=parseFloat(String(v==null?"":v).replace(/\./g,"").replace(",",".")); return isFinite(n)?Math.round(n):0; }
+function num(v){ v=String(v==null?"":v).trim(); if(/^\d{1,3}([.,]\d{3})+$/.test(v)) return +v.replace(/[.,]/g,"");   // 1,200 / 1.200 = bin iki yüz (Excel biçimine göre ayraç değişir)
+  var n=parseFloat(String(v==null?"":v).replace(/\./g,"").replace(",",".")); return isFinite(n)?Math.round(n):0; }
 function cleanBayi(s){ return String(s).replace(/^\s*cari\s*hesap\s*ad[ıi]\s*:\s*/i,"").replace(/^\*+|\*+$/g,"").replace(/\s+/g," ").trim(); }
 
 // aynı bayi tek sevk, aynı ürün tek satır (farklı sipariş/tarihlerde gelse bile adet ve koli toplanır)
@@ -1001,8 +1012,8 @@ function parseText(txt){
   String(txt).split(/\r?\n/).forEach(function(line){
     var l=line.trim(); if(!l) return;
     if(/^[=\-_*~]{4,}$/.test(l)) return;
-    var m=/^(.+?)\s*\|\s*(\d+)\s*(?:adet|ad\.?|çvl|çuval|kutu|ad)?\s*(?:[-–,]\s*(\d+)\s*koli)?\s*$/i.exec(l);
-    if(m){ if(curB) curB.items.push({name:m[1].replace(/^[-•·]\s*/,"").trim(), adet:+m[2], koli:m[3]?+m[3]:0}); return; }
+    var m=/^(.+?)\s*\|\s*(\d[\d.]*)\s*(?:adet|ad\.?|çvl|çuval|kutu|ad)?\s*(?:[-–,]\s*(\d+)\s*koli)?\s*$/i.exec(l);
+    if(m){ if(curB) curB.items.push({name:m[1].replace(/^[-•·]\s*/,"").trim(), adet:num(m[2]), koli:m[3]?+m[3]:0}); return; }
     var b=/^\*(.+)\*$/.exec(l) || /^cari\s*hesap\s*ad[ıi]\s*:\s*(.+)$/i.exec(l);
     if(b){ curB={bayi:cleanBayi(b[1]), items:[]}; out.push(curB); return; }
   });
@@ -1049,22 +1060,43 @@ function parseRows(rows){
     var u = m || (koli>0 ? "koli" : "çvl");
     return {unit:u, target: u==="koli" ? koli : adet};
   }
-  function impShow(list, src){
+  function openOf(bayi){ return D.sevkler.filter(function(x){ return x.status!=="gonderildi" && trUp(x.bayi)===trUp(bayi); })[0]||null; }
+  // aynı bayinin açık sevki ve telefonda zaten bulunan sipariş numaraları (S-4349 gibi; TALEP-1 her listede yeniden başladığı için sayılmaz)
+  function impCheck(b){
+    var nos=b.sip.filter(function(x){ return /\d{3,}/.test(x); });
+    var has=function(sent){ return nos.filter(function(x){ return D.sevkler.some(function(s){ return (s.status==="gonderildi")===sent && (s.sip||[]).indexOf(x)>=0; }); }); };
+    b.dup=!!openOf(b.bayi); b.sent=has(true); b.opened=has(false);
+    var known=nos.filter(function(x){ return b.sent.indexOf(x)>=0 || b.opened.indexOf(x)>=0; });
+    b.on=!b.dup && !(nos.length && nos.length===b.sip.length && known.length===nos.length);
+  }
+  function impShow(list, src, at){
     impData=list.map(function(b){
-      var dup=D.sevkler.some(function(s){ return s.status!=="gonderildi" && trUp(s.bayi)===trUp(b.bayi); });
-      return {bayi:b.bayi, sip:b.sip||[], on:!dup, dup:dup, items:b.items.map(function(it){ var d=impUnit(it.name,it.adet,it.koli); return {name:it.name, adet:it.adet, koli:it.koli, parts:it.parts||1, unit:d.unit, target:d.target}; })};
+      return {bayi:b.bayi, sub:subeler(b.bayi), sip:b.sip||[], items:b.items.map(function(it){ var d=impUnit(it.name,it.adet,it.koli); return {name:it.name, adet:it.adet, koli:it.koli, parts:it.parts||1, unit:d.unit, target:d.target}; })};
     });
     if(!impData.length){ toast("Listede bayi/ürün bulunamadı. Biçimi kontrol edin."); return; }
-    $("impTitle").textContent=src+": "+impData.length+" bayi, "+impData.reduce(function(a,b){return a+b.items.length},0)+" kalem";
+    $("impTitle").textContent=src+": "+impData.length+" bayi, "+impData.reduce(function(a,b){return a+b.items.length},0)+" kalem"+(at?" · dosya tarihi "+dmyFull(at):"");
     var L=$("impList"); L.innerHTML="";
     impData.forEach(function(b){
+      impCheck(b);
       var box=document.createElement("div"); box.className="imp-b"+(b.on?"":" off");
       var hd=document.createElement("label"); hd.className="hd";
       var cb=document.createElement("input"); cb.type="checkbox"; cb.checked=b.on;
       cb.onchange=function(){ b.on=cb.checked; box.className="imp-b"+(b.on?"":" off"); updImp(); };
       var t=document.createElement("span"); t.textContent=b.bayi;
-      var mt=document.createElement("span"); mt.className="meta"; mt.textContent=(b.sip.length?" "+b.sip.join(", "):"")+(b.sip.length>1?" ("+b.sip.length+" sipariş birleşti)":"")+(b.dup?" · Açık sevki var: işaretlerseniz o sevke eklenir":"");
-      t.appendChild(mt); hd.appendChild(cb); hd.appendChild(t); box.appendChild(hd);
+      var mt=document.createElement("span"); mt.className="meta";       var meta=function(){
+        mt.textContent=(b.sip.length?" "+b.sip.join(", "):"")+(b.sip.length>1?" ("+b.sip.length+" sipariş birleşti)":"");
+        var w=[]; if(b.sent.length) w.push(b.sent.join(", ")+" bu telefondan daha önce gönderilmiş");
+        if(b.opened.length) w.push(b.opened.join(", ")+" zaten açık bir sevkte"+(b.dup?": işaretlerseniz adetler ikinci kez eklenir":""));
+        else if(b.dup) w.push("Açık sevki var: işaretlerseniz o sevke eklenir");
+        if(w.length){ var we=document.createElement("span"); we.className="w"; we.textContent=" · "+w.join(" · "); mt.appendChild(we); }
+      };
+      meta(); t.appendChild(mt); hd.appendChild(cb); hd.appendChild(t); box.appendChild(hd);
+      if(b.sub){
+        var ana=b.bayi, ss=document.createElement("select"); ss.className="sube"; ss.setAttribute("aria-label","Şube");
+        [""].concat(b.sub).forEach(function(n){ var o=document.createElement("option"); o.value=n; o.textContent=n ? "Şube: "+n.slice(n.lastIndexOf(" - ")+3) : "Şube seçin…"; ss.appendChild(o); });
+        ss.onchange=function(){ b.bayi=ss.value||ana; impCheck(b); cb.checked=b.on; box.className="imp-b"+(b.on?"":" off"); meta(); updImp(); };
+        box.appendChild(ss);
+      }
       b.items.forEach(function(it){
         var r=document.createElement("div"); r.className="imp-i";
         var n=document.createElement("span"); n.textContent=it.name;
@@ -1095,7 +1127,7 @@ function parseRows(rows){
       rd.onload=function(){
         var t=String(rd.result), r=parseText(t);
         if(!r.length && /[;\t,]/.test(t)){ var sep=t.indexOf(";")>=0?";":(t.indexOf("\t")>=0?"\t":","); r=parseRows(t.split(/\r?\n/).map(function(l){return l.split(sep)})); }
-        impShow(r,f.name);
+        impShow(r,f.name,f.lastModified);
       };
       rd.readAsText(f);
     }else{
@@ -1103,17 +1135,22 @@ function parseRows(rows){
         loadXlsx().then(function(X){
           var wb=X.read(new Uint8Array(rd.result),{type:"array"}), all=[];
           wb.SheetNames.forEach(function(sn){ var rows=X.utils.sheet_to_json(wb.Sheets[sn],{header:1,raw:false,defval:""}); all=all.concat(parseRows(rows)); });
-          impShow(mergeList(all),f.name);
+          impShow(mergeList(all),f.name,f.lastModified);
         }).catch(function(e){ toast("Dosya okunamadı: "+(e&&e.message||e)); });
       };
       rd.readAsArrayBuffer(f);
     }
   };
   $("impDo").onclick=function(){
+    var bos=impData.filter(function(b){ return b.on && subeler(b.bayi); });
+    if(bos.length){ ask("Şubesi seçilmedi:\n"+bos.map(function(b){ return "• "+b.bayi; }).join("\n")+"\n\nŞubeyi sonra Liste sekmesinden de seçebilirsiniz.", impRun, "Şubesiz aktar"); return; }
+    impRun();
+  };
+  function impRun(){
     var n=0;
     impData.forEach(function(b){
       if(!b.on) return;
-      var ex=b.dup ? D.sevkler.filter(function(x){ return x.status!=="gonderildi" && trUp(x.bayi)===trUp(b.bayi); })[0] : null;
+      var ex=openOf(b.bayi);
       if(ex){
         ex.sip=ex.sip||[]; b.sip.forEach(function(x){ if(ex.sip.indexOf(x)<0) ex.sip.push(x); });
         b.items.forEach(function(it){
@@ -1130,7 +1167,7 @@ function parseRows(rows){
       b.items.forEach(function(it){ remember("urun",it.name); D.names.urunUnit=D.names.urunUnit||{}; D.names.urunUnit[trUp(it.name)]=it.unit; });
     });
     $("impSheet").hidden=true; save(); showTab("sv"); toast(n+" sevk hazırlandı / güncellendi");
-  };
+  }
 
   $("bayiIn").onchange=function(){
     var f=this.files&&this.files[0]; if(!f) return;
@@ -1139,20 +1176,20 @@ function parseRows(rows){
       loadXlsx().then(function(X){
         var wb=X.read(new Uint8Array(rd.result),{type:"array"}), items=[], seen={};
         wb.SheetNames.forEach(function(sn){
-          var rows=X.utils.sheet_to_json(wb.Sheets[sn],{header:1,raw:false,defval:""}), hi=-1, cn=-1, ck=-1;
+          var rows=X.utils.sheet_to_json(wb.Sheets[sn],{header:1,raw:false,defval:""}), hi=-1, cn=-1, ck=-1, cs=-1;
           for(var i=0;i<Math.min(rows.length,10)&&hi<0;i++){ rows[i].forEach(function(v,j){ var u=trUp(v);
             if(/^(CAR[İI] ?(HESAP)? ?(ADI|ÜNVANI|UNVANI|İSMİ|ISMI)|ÜNVAN|UNVAN|ÜNVANI|BAY[İI]( ADI)?|MÜŞTER[İI]( ADI)?|F[İI]RMA( ADI)?)$/.test(u)) cn=j;
-            else if(/^(CAR[İI] ?(HESAP)? ?KODU|KOD|KODU)$/.test(u)) ck=j; }); if(cn>=0) hi=i; }
+            else if(/^(CAR[İI] ?(HESAP)? ?KODU|KOD|KODU)$/.test(u)) ck=j; else if(u==="ŞUBE") cs=j; }); if(cn>=0) hi=i; }
           if(hi<0) return;
           for(var r=hi+1;r<rows.length;r++){
-            var n=String(rows[r][cn]||"").replace(/\s+/g," ").trim(), k=ck>=0?String(rows[r][ck]||"").trim():"";
-            if(!n || seen[nkey(n)]) continue; seen[nkey(n)]=1; items.push(k?{n:n,k:k}:{n:n});
+            var n=String(rows[r][cn]||"").replace(/\s+/g," ").trim(), k=ck>=0?String(rows[r][ck]||"").trim():"", sb=cs>=0?String(rows[r][cs]||"").replace(/\s+/g," ").trim():"";
+            if(!n || seen[nkey(n+sb)]) continue; seen[nkey(n+sb)]=1; var bi={n:n}; if(k) bi.k=k; if(sb) bi.s=sb; items.push(bi);
           }
         });
         if(!items.length){ toast("Dosyada 'Cari hesap adı' / 'Ünvan' sütunu bulunamadı"); return; }
-        var d=new Date(), data={v:p2(d.getDate())+"."+p2(d.getMonth()+1)+"."+d.getFullYear(), src:f.name, at:Date.now(), items:items};
+        var d=new Date(), data={pv:BAYI_PV, v:p2(d.getDate())+"."+p2(d.getMonth()+1)+"."+d.getFullYear(), src:f.name, at:Date.now(), items:items};
         try{ localStorage.setItem(BAYI_KEY, JSON.stringify(data)); }catch(e){ toast("Kaydedilemedi: telefon hafızası dolu olabilir"); return; }
-        setBayi(data); render(); toast("Bayi listesi yüklendi: "+items.length+" bayi");
+        setBayi(data); render(); toast("Bayi listesi yüklendi: "+B.count+" bayi");
       }).catch(function(e){ toast("Dosya okunamadı: "+(e&&e.message||e)); });
     };
     rd.readAsArrayBuffer(f);
@@ -1251,11 +1288,14 @@ function parseRows(rows){
   }
   function markSent(s){ s.status="gonderildi"; s.sentAt=Date.now(); D.backupPending=true; save(); render(); toast("Gönderildi olarak işaretlendi"); setTimeout(autoBackup,1500); }
   function shareSevk(s){
+    var w=[], ad=function(g){ return "• "+(g.name||"Ürün")+": "; };
+    if(!(s.bayi||"").trim()) w.push("Bayi adı yazılmadı.");
+    else if(subeler(s.bayi)) w.push("Şube seçilmedi: "+s.bayi);
     var miss=s.groups.filter(function(g){ return g.target ? g.codes.length<g.target : !g.codes.length; });
-    if(miss.length){
-      ask("Eksik kalemler var:\n"+miss.map(function(g){ return "• "+(g.name||"Ürün")+": "+(g.target? g.codes.length+"/"+g.target+" "+un(s,g)+" (eksik "+(g.target-g.codes.length)+")" : "hiç okutulmadı"); }).join("\n")+"\n\nYine de gönderilsin mi?", function(){ doShare(s); }, "Gönder");
-      return;
-    }
+    if(miss.length) w.push("Eksik kalemler var:\n"+miss.map(function(g){ return ad(g)+(g.target? g.codes.length+"/"+g.target+" "+un(s,g)+" (eksik "+(g.target-g.codes.length)+")" : "hiç okutulmadı"); }).join("\n"));
+    var over=s.groups.filter(function(g){ return g.target && g.codes.length>g.target; });
+    if(over.length) w.push("Hedeften fazla okutulan var:\n"+over.map(function(g){ return ad(g)+g.codes.length+"/"+g.target+" "+un(s,g)+" (fazla "+(g.codes.length-g.target)+")"; }).join("\n"));
+    if(w.length){ ask(w.join("\n\n")+"\n\nYine de gönderilsin mi?", function(){ doShare(s); }, "Gönder"); return; }
     doShare(s);
   }
   function doShare(s){
@@ -1334,7 +1374,7 @@ function parseRows(rows){
   $("nameNo").onclick=function(){ $("nameSheet").hidden=true; nameCb=null; };
   // ---- öneri listeleri (ürün: Mikro stok isimleri, bayi: Mikro cari listesi) + elle yazılanlar ----
   var FOLD={"Ç":"C","Ğ":"G","İ":"I","Ö":"O","Ş":"S","Ü":"U"};
-  function fold(x){ return trUp(x).replace(/[ÇĞİÖŞÜ]/g,function(c){ return FOLD[c]; }); }
+  function fold(x){ return trUp(x).replace(/[ÇĞİÖŞÜ]/g,function(c){ return FOLD[c]; }).normalize("NFD").replace(/[\u0300-\u036f]/g,""); }   // É → E: "agro de asya" bulunur
   function nkey(x){ return fold(x).replace(/[^0-9A-Z]/g,""); }
   // kind: "urun" | "bayi"; sözlükte olmayan, elle yazılmış adlar silinebilir
   function sugItems(kind,q){
@@ -1345,7 +1385,7 @@ function parseRows(rows){
     var seen={}, out=[];
     D.names[kind].concat(base).forEach(function(n,i){
       if(kind==="urun") n=canonName(n);
-      var k=nkey(n); if(!k || seen[k]) return; seen[k]=1;
+      var k=nkey(n); if(!k || seen[k] || (kind==="bayi" && B.par[k])) return; seen[k]=1;
       if(!toks.every(function(t){ return k.indexOf(t)>=0; })) return;
       var recent=i<D.names[kind].length, manual=recent && !known(n);
       out.push({n:n, manual:manual, s:(k.indexOf(toks[0])===0?0:1)*1000 + (recent?0:500) + i});
@@ -1400,6 +1440,7 @@ function parseRows(rows){
   function bayiState(){
     var v=$("bayi").value.trim(), h=$("bayiHint");
     if(!v || !B.names.length){ h.textContent= B.names.length||!v ? "" : "Bayi listesi yüklenmedi (Ayarlar → Bayi listesi → Güncelle)."; h.className="note"; return; }
+    if(subeler(v)){ h.textContent="Bu bayinin şubeleri var: listeden şubesini seçin."; h.className="note warn"; return; }
     if(B.set[nkey(v)]){ h.textContent="✓ Mikro carisi"+(B.code[nkey(v)]?" · "+B.code[nkey(v)]:""); h.className="note ok"; }
     else{ h.textContent="Bayi listesinde yok: önerilerden seçin ya da yeni bayi ise böyle bırakın."; h.className="note"; }
   }
